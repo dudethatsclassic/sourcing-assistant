@@ -933,11 +933,10 @@
       .card:hover .card-archive-btn { opacity: 1; }
       .card-archive-btn:hover { color: var(--red); background: var(--red-dim); }
     }
-    /* Touch screens can't hover: keep archive buttons visible instead of an invisible tap target,
-       and move the New badge so it isn't underneath the archive button */
+    /* Touch screens can't hover, so an invisible hover-revealed button would just swallow taps.
+       Archiving is a desktop-only action. */
     @media (hover: none) {
-      .card-archive-btn, .list-archive-btn { opacity: 0.6; }
-      .card .badge-new { left: 42px !important; }
+      .card-archive-btn, .list-archive-btn { display: none; }
     }
 
     /* archived card state */
