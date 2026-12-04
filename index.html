@@ -36,7 +36,7 @@
     }
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    button { touch-action: manipulation; }
+    html, button, [onclick], input, select, label { touch-action: manipulation; }
 
     html, body { overflow-x: hidden; }
 
@@ -354,7 +354,6 @@
     .inv-source-row strong { color: var(--text); font-weight: 600; }
     .inv-source-row > div + div { margin-top: 2px; }
     .inv-source-stale { color: var(--orange); font-weight: 600; }
-    .bb-warn { width: 100%; font-size: 11px; font-weight: 600; color: var(--orange); margin-top: 2px; }
 
     /* ── Toolbar ── */
     .toolbar {
@@ -465,6 +464,8 @@
         transform: translateY(-1px);
       }
     }
+
+    .card.no-anim, .list-row.no-anim { animation: none; opacity: 1; }
 
     @keyframes fadeUp {
       from { opacity: 0; transform: translateY(6px); }
@@ -769,9 +770,11 @@
       flex-shrink: 0;
     }
 
-    .list-row:hover .list-archive-btn,
     .list-row.is-archived .list-archive-btn { opacity: 1; }
-    .list-archive-btn:hover { color: var(--red); background: var(--red-dim); }
+    @media (hover: hover) {
+      .list-row:hover .list-archive-btn { opacity: 1; }
+      .list-archive-btn:hover { color: var(--red); background: var(--red-dim); }
+    }
     .list-row.is-archived .list-archive-btn { color: var(--accent-mid); background: var(--accent-dim); }
 
     /* list header */
@@ -926,8 +929,16 @@
       line-height: 1;
     }
 
-    .card:hover .card-archive-btn { opacity: 1; }
-    .card-archive-btn:hover { color: var(--red); background: var(--red-dim); }
+    @media (hover: hover) {
+      .card:hover .card-archive-btn { opacity: 1; }
+      .card-archive-btn:hover { color: var(--red); background: var(--red-dim); }
+    }
+    /* Touch screens can't hover: keep archive buttons visible instead of an invisible tap target,
+       and move the New badge so it isn't underneath the archive button */
+    @media (hover: none) {
+      .card-archive-btn, .list-archive-btn { opacity: 0.6; }
+      .card .badge-new { left: 42px !important; }
+    }
 
     /* archived card state */
     .card.is-archived { opacity: 0.45; }
@@ -1611,7 +1622,7 @@
       opacity: 0.6;
     }
 
-    .current-store-chip button:hover { opacity: 1; }
+    @media (hover: hover) { .current-store-chip button:hover { opacity: 1; } }
 
     .sheet-actions {
       display: flex;
@@ -2668,16 +2679,6 @@
       </div>
     </div>
 
-    <div class="field" style="margin-top:14px">
-      <label>Buy Box Report <span style="font-weight:400;color:var(--muted-light)">(optional — Seller Center report with Buybox Item Price + Buybox Eligible)</span></label>
-      <div class="drop-zone" id="bbDrop" style="min-height:72px">
-        <input type="file" accept=".csv,.xlsx" id="bbFile">
-        <div class="drop-icon">🏷️</div>
-        <div class="drop-label">Drop CSV or Excel file</div>
-        <div class="drop-name" id="bbName"></div>
-      </div>
-    </div>
-
     <div class="actions">
       <button class="btn btn-primary" id="generateBtn">Generate Sourcing List</button>
       <button class="btn btn-ghost" id="clearBtn">Clear</button>
@@ -3144,8 +3145,6 @@ function saveLocal() {
       weeklyList,
       wfsInventory: hasInv ? wfsInventoryData : (prev?.wfsInventory || {}),
       wfsInventoryTs: hasInv ? wfsInventoryTs : (prev?.wfsInventoryTs || null),
-      buyBox: buyBoxData,
-      buyBoxTs,
     }));
   } catch (_) {}
 }
@@ -3221,10 +3220,6 @@ function mergeRecords(base, local, remote) {
     out.wfsInventory   = local.wfsInventory;
     out.wfsInventoryTs = local.wfsInventoryTs;
   }
-  if ((local?.buyBoxTs || 0) > (remote?.buyBoxTs || 0)) {
-    out.buyBox   = local.buyBox;
-    out.buyBoxTs = local.buyBoxTs;
-  }
   return out;
 }
 
@@ -3257,8 +3252,6 @@ function normalizeRecord(r = {}) {
     weeklyList:     r.weeklyList     || {},
     wfsInventory:   r.wfsInventory   || {},
     wfsInventoryTs: r.wfsInventoryTs || null,
-    buyBox:         r.buyBox         || {},
-    buyBoxTs:       r.buyBoxTs       || null,
     editTs:         r.editTs         || 0,
   };
 }
@@ -3374,7 +3367,7 @@ async function pushLocalState() {
 }
 
 function currentPayload() {
-  return { tags: storeTags, archived: [...archivedIds], purchases, shipment: Object.fromEntries(shipNameMap), shipmentFiles: shipFileMap, manualSales, inboundOverrides, weeklyList, wfsInventory: wfsInventoryData, wfsInventoryTs, buyBox: buyBoxData, buyBoxTs };
+  return { tags: storeTags, archived: [...archivedIds], purchases, shipment: Object.fromEntries(shipNameMap), shipmentFiles: shipFileMap, manualSales, inboundOverrides, weeklyList, wfsInventory: wfsInventoryData, wfsInventoryTs };
 }
 
 // Replace in-memory synced state and refresh the UI
@@ -3395,10 +3388,6 @@ function applyState(d) {
   if (Object.keys(d.wfsInventory || {}).length) {
     wfsInventoryData = d.wfsInventory;
     wfsInventoryTs   = d.wfsInventoryTs;
-  }
-  if (Object.keys(d.buyBox || {}).length) {
-    buyBoxData = d.buyBox;
-    buyBoxTs   = d.buyBoxTs;
   }
   wlQtys = {};
   saveLocal();
@@ -3701,9 +3690,6 @@ let _wfsSourceName  = '';
 let _wfsSourceTs    = null;
 let _ordersLatestMs = null;   // newest order date in the sales file
 let _ordersSource   = '';
-let buyBoxRows      = null;   // dropped buy box report rows (this session)
-let buyBoxData      = {};     // { itemId: [buyBoxPrice, 1 | eligibility code] } — synced
-let buyBoxTs        = null;
 let wfsInventoryData = {};    // compact {itemId:{s,i}} — synced to cloud for cross-device use
 let wfsInventoryTs   = null;  // timestamp of last xlsx upload
 let sbRows   = null;
@@ -3748,11 +3734,11 @@ let buyingItemId = null;     // item being marked in buy sheet
 let saleMap      = {};       // { itemId: [{ store, saleName, price }] }
 let manualSales  = {};       // { itemId: expiresMs } — manually flagged on sale (7-day expiry)
 let inboundOverrides = {};   // { itemId: number } — manual inbound count overrides
-let _scrollLockCount = 0;
+const _scrollLocks = new Set();
 let _touchStartY = 0;
 function _preventBodyScroll(e) {
   const dy = e.touches[0].clientY - _touchStartY;
-  if (Math.abs(dy) < 6) return; // ignore micro-movements so taps still fire clicks
+  if (Math.abs(dy) < 10) return; // iOS tap slop is ~10px — smaller moves are still taps
   let node = e.target;
   while (node && node !== document.body) {
     const style = window.getComputedStyle(node);
@@ -3769,15 +3755,16 @@ function _preventBodyScroll(e) {
 function _recordTouchStart(e) {
   if (e.touches.length === 1) _touchStartY = e.touches[0].clientY;
 }
-function lockBodyScroll() {
-  if (_scrollLockCount++ === 0) {
+function lockBodyScroll(key) {
+  if (!_scrollLocks.size) {
     document.addEventListener('touchstart', _recordTouchStart, { passive: true });
     document.addEventListener('touchmove',  _preventBodyScroll, { passive: false });
   }
+  _scrollLocks.add(key);
 }
-function unlockBodyScroll() {
-  if (--_scrollLockCount <= 0) {
-    _scrollLockCount = 0;
+function unlockBodyScroll(key) {
+  _scrollLocks.delete(key);
+  if (!_scrollLocks.size) {
     document.removeEventListener('touchstart', _recordTouchStart);
     document.removeEventListener('touchmove',  _preventBodyScroll);
   }
@@ -3921,12 +3908,6 @@ function renderInvSourceBadge() {
     } else {
       lines.push('🔗 WFS Inventory · loaded from GitHub');
     }
-  }
-  if (buyBoxTs) {
-    const bbDays = Math.floor((Date.now() - buyBoxTs) / 86400000);
-    lines.push(bbDays > 3
-      ? `<span class="inv-source-stale">⚠ Buy box prices are ${bbDays} days old · upload a fresh report</span>`
-      : `🏷️ Buy box prices · uploaded ${formatAge(buyBoxTs)} ago`);
   }
   if (_ordersLatestMs) {
     // Order dates are date-only strings parsed as UTC midnight — format in UTC so the day doesn't shift
@@ -4516,11 +4497,18 @@ function badgeLabel(u) {
   return u === 'critical' ? 'Out of Stock' : u === 'low' ? 'Running Low' : 'In Stock';
 }
 
+let _animateNextRender = false;
+function takeRenderAnimation() {
+  const animate = _animateNextRender;
+  _animateNextRender = false;
+  return animate;
+}
+
 function renderCard(item, delay = 0) {
   const el = document.createElement('div');
   el.className = 'card' + (archivedIds.has(item.itemId) ? ' is-archived' : '');
   el.dataset.id = item.itemId;
-  el.style.animationDelay = delay + 'ms';
+  if (delay < 0) el.classList.add('no-anim'); else el.style.animationDelay = delay + 'ms';
 
   const stockClass = item.currentStock === 0 ? 'val-red' : '';
   const buyClass   = item.suggestBuy > 0 ? 'val-accent' : 'val-muted';
@@ -4571,7 +4559,6 @@ function renderCard(item, delay = 0) {
             </div>
           </div>
         ` : ''}
-        ${buyBoxRowHtml(item.itemId)}
       </div>
       ${saleBadgeHtml(item.itemId)}
       ${manualSaleToggle(item.itemId, false)}
@@ -4582,41 +4569,6 @@ function renderCard(item, delay = 0) {
       </div>
     </div>`;
   return el;
-}
-
-// ─── Buy box ──────────────────────────────────────────────────────────────────
-// Seller Center report columns: Item Id, Buybox Item Price, Buybox Eligible (COMPETITIVE /
-// NON_COMPETITIVE_PRICE_CEILING / …). Stored compactly; eligibility 1 = competitive.
-function parseBuyBoxRows(rows) {
-  if (!rows?.length) return null;
-  const s = rows[0];
-  const idCol    = findCol(s, ['item_id', 'itemid']);
-  const priceCol = findCol(s, ['buybox_item_price', 'buy_box_item_price', 'buybox_price', 'buy_box_price']);
-  const eligCol  = findCol(s, ['buybox_eligible', 'buy_box_eligible']);
-  if (!idCol || !priceCol) return null;
-  const out = {};
-  rows.forEach(r => {
-    const id = String(r[idCol] || '').trim().replace(/\.0$/, '');
-    const price = parseFloat(String(r[priceCol] || '').replace(/[$,]/g, ''));
-    if (!id || !(price > 0)) return;
-    const elig = String(r[eligCol] || '').trim().toUpperCase();
-    out[id] = [Math.round(price * 100) / 100, !elig || elig === 'COMPETITIVE' ? 1 : elig];
-  });
-  return Object.keys(out).length ? out : null;
-}
-
-function buyBoxRowHtml(itemId) {
-  const bb = buyBoxData[itemId];
-  if (!bb) return '';
-  const [price, elig] = bb;
-  const warn = elig === 1 ? ''
-    : elig === 'NON_COMPETITIVE_PRICE_CEILING' ? '<div class="bb-warn">⚠ Your price is above Walmart\'s price ceiling — can\'t win the buy box</div>'
-    : '<div class="bb-warn">⚠ Not eligible for the buy box</div>';
-  return `
-    <div style="width:100%;margin-top:4px;display:flex;align-items:center;justify-content:space-between">
-      <div class="price-label">Buy Box</div>
-      <div class="price-value">${fmtPrice(price)}</div>
-    </div>${warn}`;
 }
 
 // ─── Manual Sale helpers ──────────────────────────────────────────────────────
@@ -4804,7 +4756,7 @@ function renderListRow(item, delay = 0) {
   const el = document.createElement('div');
   el.className = 'list-row' + (archivedIds.has(item.itemId) ? ' is-archived' : '');
   el.dataset.id = item.itemId;
-  el.style.animationDelay = delay + 'ms';
+  if (delay < 0) el.classList.add('no-anim'); else el.style.animationDelay = delay + 'ms';
 
   const stores = storeTags[item.itemId] || [];
   const storeHtml = stores.map(s =>
@@ -4865,7 +4817,8 @@ function renderList(visibleItems) {
       </div>
     </div>`;
   const listEl = container.querySelector('.list-view');
-  visibleItems.forEach((item, i) => listEl.appendChild(renderListRow(item, i * 20)));
+  const animate = takeRenderAnimation();
+  visibleItems.forEach((item, i) => listEl.appendChild(renderListRow(item, animate ? Math.min(i, 15) * 20 : -1)));
 }
 
 function renderGrid(sortedItems) {
@@ -4900,7 +4853,8 @@ function renderGrid(sortedItems) {
   const container = $('itemsContainer');
   container.innerHTML = '<div class="cards-grid" id="cardsGrid"></div>';
   const grid = $('cardsGrid');
-  visible.forEach((item, i) => grid.appendChild(renderCard(item, i * 35)));
+  const animate = takeRenderAnimation();
+  visible.forEach((item, i) => grid.appendChild(renderCard(item, animate ? Math.min(i, 12) * 35 : -1)));
 }
 
 // ─── Archive ─────────────────────────────────────────────────────────────────
@@ -5003,13 +4957,13 @@ function clearAllPurchases() {
 function openBoughtList() {
   renderBoughtList();
   $('boughtListOverlay').classList.add('open');
-  lockBodyScroll();
+  lockBodyScroll('bought');
 }
 
 function closeBoughtList() {
   if (!$('boughtListOverlay').classList.contains('open')) return;
   $('boughtListOverlay').classList.remove('open');
-  unlockBodyScroll();
+  unlockBodyScroll('bought');
 }
 
 function renderBoughtList() {
@@ -5218,7 +5172,7 @@ function enterShoppingMode(store) {
 
   $('shoppingBody').innerHTML = html;
   overlay.classList.add('open');
-  lockBodyScroll();
+  lockBodyScroll('shopping');
   shoppingQtys = {}; // reset pending qty adjustments
 }
 
@@ -5306,7 +5260,7 @@ function toggleShoppingItem(itemId, store) {
 function exitShoppingMode() {
   if (!$('shoppingOverlay').classList.contains('open')) return;
   $('shoppingOverlay').classList.remove('open');
-  unlockBodyScroll();
+  unlockBodyScroll('shopping');
   // Re-render grid to reflect any bought changes
   renderGrid(sortItems(items, $('sortSelect').value));
 }
@@ -5408,13 +5362,13 @@ function openWLStorePicker(itemId) {
   $('wlPickerName').textContent = item?.name || '';
   renderWLPickerStores();
   $('wlPickerOverlay').classList.add('open');
-  lockBodyScroll();
+  lockBodyScroll('wlPicker');
 }
 
 function closeWLStorePicker() {
   if (!$('wlPickerOverlay').classList.contains('open')) return;
   $('wlPickerOverlay').classList.remove('open');
-  unlockBodyScroll();
+  unlockBodyScroll('wlPicker');
   _wlPickerItemId = null;
 }
 
@@ -5478,13 +5432,13 @@ function openWeeklyList() {
   if (backfilled) { saveLocal(); queueCloudSave(); }
   renderWeeklyListModal();
   $('weeklyListOverlay').classList.add('open');
-  lockBodyScroll();
+  lockBodyScroll('weekly');
 }
 
 function closeWeeklyList() {
   if (!$('weeklyListOverlay').classList.contains('open')) return;
   $('weeklyListOverlay').classList.remove('open');
-  unlockBodyScroll();
+  unlockBodyScroll('weekly');
 }
 
 function renderWeeklyListModal() {
@@ -5614,13 +5568,13 @@ async function openWLDetail(itemId) {
   }
 
   $('wlDetailOverlay').classList.add('open');
-  lockBodyScroll();
+  lockBodyScroll('wlDetail');
 }
 
 function closeWLDetail() {
   if (!$('wlDetailOverlay').classList.contains('open')) return;
   $('wlDetailOverlay').classList.remove('open');
-  unlockBodyScroll();
+  unlockBodyScroll('wlDetail');
 }
 
 function wlItemHtml(item, store) {
@@ -5948,13 +5902,13 @@ function openBuildFromSales() {
   if (!$('weeklyListOverlay').classList.contains('open')) openWeeklyList();
   renderBuildFromSales(groups);
   $('buildOverlay').classList.add('open');
-  lockBodyScroll();
+  lockBodyScroll('build');
 }
 
 function closeBuildFromSales() {
   if (!$('buildOverlay').classList.contains('open')) return;
   $('buildOverlay').classList.remove('open');
-  unlockBodyScroll();
+  unlockBodyScroll('build');
 }
 
 function renderBuildFromSales(groups) {
@@ -6296,7 +6250,7 @@ async function generate(colMap = {}) {
   $('wfsMapper').style.display = 'none';
 
   // Wait for any in-flight file parses (user may drop and immediately click Generate)
-  await Promise.all(['wfsDrop', 'sbDrop', 'histDrop', 'bbDrop'].map(id => $(`${id}`) ?.__parsePending).filter(Boolean));
+  await Promise.all(['wfsDrop', 'sbDrop', 'histDrop'].map(id => $(`${id}`) ?.__parsePending).filter(Boolean));
 
   try {
     // 1. Google Sheet
@@ -6426,17 +6380,6 @@ async function generate(colMap = {}) {
     manualSales      = storeData.manualSales || {};
     inboundOverrides = storeData.inboundOverrides || {};
     weeklyList       = storeData.weeklyList || {};
-    let buyBoxJustUploaded = false;
-    const droppedBuyBox = buyBoxRows && parseBuyBoxRows(buyBoxRows);
-    if (buyBoxRows && !droppedBuyBox) toast('Couldn\'t find Buybox Item Price / Item Id columns in that buy box file', true);
-    if (droppedBuyBox) {
-      buyBoxData = droppedBuyBox;
-      buyBoxTs   = Date.now();
-      buyBoxJustUploaded = true;
-    } else {
-      buyBoxData = storeData.buyBox || {};
-      buyBoxTs   = storeData.buyBoxTs || null;
-    }
     if (storeData._synced) setSnapshot(storeData._synced);
     if (!storeData.offline) _lastSyncMs = Date.now();
     saveLocal();
@@ -6469,12 +6412,11 @@ async function generate(colMap = {}) {
     // Uses Math.max so xlsx inbound isn't double-counted — fills gaps for new items the xlsx hasn't caught yet.
     if (shipNameMap.size) applyShipmentInbound(items, shipNameMap, wfsNameToId);
 
-    if (wfsJustUploaded || buyBoxJustUploaded) {
-      const what = [wfsJustUploaded && 'WFS inventory', buyBoxJustUploaded && 'Buy box prices'].filter(Boolean).join(' & ');
+    if (wfsJustUploaded) {
       queueCloudSave();
       flushCloudSave().then(ok => ok
-        ? toast(`${what} synced to cloud ☁️`)
-        : toast(`${what} saved on this device — will sync once cloud sync is available`, true));
+        ? toast('WFS inventory synced to cloud ☁️')
+        : toast('Inventory saved on this device — it will sync once cloud sync is available', true));
     }
 
     // Show results, collapse setup panel
@@ -6487,6 +6429,7 @@ async function generate(colMap = {}) {
     renderSummary(items);
     renderFilterChips();
     const sorted = sortItems(items, $('sortSelect').value);
+    _animateNextRender = true;
     renderGrid(sorted);
 
     setSpinner(false);
@@ -6591,16 +6534,15 @@ function clearAll() {
   wfsRows  = null;
   sbRows   = null;
   histRows = null;
-  buyBoxRows = null;
   items    = [];
   wfsColMap = {};
   _wfsSourceType = null;
   _ordersLatestMs = null;
   renderInvSourceBadge();
 
-  ['wfsFile', 'sbFile', 'histFile', 'shipFile', 'bbFile'].forEach(id => { $(id).value = ''; });
-  ['wfsName', 'sbName', 'histName', 'shipName', 'bbName'].forEach(id => { $(id).textContent = ''; });
-  ['wfsDrop', 'sbDrop', 'histDrop', 'shipDrop', 'bbDrop'].forEach(id => { $(id).classList.remove('loaded'); });
+  ['wfsFile', 'sbFile', 'histFile', 'shipFile'].forEach(id => { $(id).value = ''; });
+  ['wfsName', 'sbName', 'histName', 'shipName'].forEach(id => { $(id).textContent = ''; });
+  ['wfsDrop', 'sbDrop', 'histDrop', 'shipDrop'].forEach(id => { $(id).classList.remove('loaded'); });
   shipNameMap = new Map();
   saleMap = {};
 
@@ -6629,9 +6571,6 @@ document.addEventListener('DOMContentLoaded', () => {
   setupDrop('sbDrop', 'sbFile', 'sbName', rows => {
     sbRows = rows;
     $('sbDrop').classList.remove('github-ready');
-  });
-  setupDrop('bbDrop', 'bbFile', 'bbName', rows => {
-    buyBoxRows = rows;
   });
   setupDrop('histDrop', 'histFile', 'histName', rows => {
     histRows = rows;
