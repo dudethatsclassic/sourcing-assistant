@@ -434,6 +434,8 @@
     @media (max-width: 640px) {
       .sort-select { font-size: 12px; padding: 7px 8px; max-width: 140px; }
     }
+    /* iOS zooms the whole page when a text field under 16px is focused — redrawing every card */
+    @media (hover: none) { .search-input { font-size: 16px; } }
 
     /* ── Cards ── */
     .cards-grid {
@@ -466,6 +468,7 @@
     }
 
     .card.no-anim, .list-row.no-anim { animation: none; opacity: 1; }
+    .card.search-hidden, .list-row.search-hidden { display: none; }
     /* Off-screen cards/rows aren't laid out or painted until scrolled near (Safari 18+, Chrome) */
     .card     { content-visibility: auto; contain-intrinsic-size: auto 430px; }
     .list-row { content-visibility: auto; contain-intrinsic-size: auto 64px; }
@@ -4846,7 +4849,7 @@ function renderList(visibleItems) {
     </div>`;
   const listEl = container.querySelector('.list-view');
   const animate = takeRenderAnimation();
-  appendInBatches(listEl, visibleItems, (item, i) => renderListRow(item, animate && i < 15 ? i * 20 : -1));
+  appendInBatches(listEl, visibleItems, (item, i) => trackRendered(item, renderListRow(item, animate && i < 15 ? i * 20 : -1)));
 }
 
 function renderGrid(sortedItems) {
@@ -4860,16 +4863,11 @@ function renderGrid(sortedItems) {
   else if (urgencyFilter === 'low')  visible = visible.filter(x => x.urgency === 'low');
   else if (urgencyFilter === 'buy')  visible = visible.filter(x => x.suggestBuy > 0);
   if (!showArchived) visible = visible.filter(x => !archivedIds.has(x.itemId));
-  if (searchQuery) {
-    const q = searchQuery.toLowerCase();
-    visible = visible.filter(x =>
-      x.name.toLowerCase().includes(q) || x.itemId.includes(q)
-    );
-  }
 
-  const storeLabel   = activeFilter === '__sale__' ? ' · On Sale' : activeFilter ? ' · ' + activeFilter : '';
-  const urgencyLabel = urgencyFilter === 'critical' ? ' · Out of Stock' : urgencyFilter === 'low' ? ' · Running Low' : urgencyFilter === 'buy' ? ' · Units to Buy' : '';
-  $('sectionTitle').textContent = `${visible.length} item${visible.length !== 1 ? 's' : ''}${storeLabel}${urgencyLabel}`;
+  // Every filtered item gets built; search only hides/shows them so typing never rebuilds cards
+  _renderedBase = visible;
+  _renderedEls  = new Map();
+  updateSectionTitle();
   renderArchivedToggle();
   renderClearBoughtBtn();
 
@@ -4883,7 +4881,37 @@ function renderGrid(sortedItems) {
   container.innerHTML = '<div class="cards-grid" id="cardsGrid"></div>';
   const grid = $('cardsGrid');
   const animate = takeRenderAnimation();
-  appendInBatches(grid, visible, (item, i) => renderCard(item, animate && i < 12 ? i * 35 : -1));
+  appendInBatches(grid, visible, (item, i) => trackRendered(item, renderCard(item, animate && i < 12 ? i * 35 : -1)));
+}
+
+let _renderedBase = [];
+let _renderedEls  = new Map();
+
+function matchesSearch(item) {
+  if (!searchQuery) return true;
+  const q = searchQuery.toLowerCase();
+  return item.name.toLowerCase().includes(q) || item.itemId.includes(q);
+}
+
+function trackRendered(item, el) {
+  _renderedEls.set(item.itemId, el);
+  if (!matchesSearch(item)) el.classList.add('search-hidden');
+  return el;
+}
+
+function updateSectionTitle() {
+  const n = searchQuery ? _renderedBase.filter(matchesSearch).length : _renderedBase.length;
+  const storeLabel   = activeFilter === '__sale__' ? ' · On Sale' : activeFilter ? ' · ' + activeFilter : '';
+  const urgencyLabel = urgencyFilter === 'critical' ? ' · Out of Stock' : urgencyFilter === 'low' ? ' · Running Low' : urgencyFilter === 'buy' ? ' · Units to Buy' : '';
+  $('sectionTitle').textContent = `${n} item${n !== 1 ? 's' : ''}${storeLabel}${urgencyLabel}`;
+}
+
+function applySearch() {
+  _renderedBase.forEach(item => {
+    const el = _renderedEls.get(item.itemId);
+    if (el) el.classList.toggle('search-hidden', !matchesSearch(item));
+  });
+  updateSectionTitle();
 }
 
 // ─── Archive ─────────────────────────────────────────────────────────────────
@@ -6693,8 +6721,8 @@ document.addEventListener('DOMContentLoaded', () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       searchQuery = e.target.value.trim();
-      if (items.length) renderGrid(sortItems(items, $('sortSelect').value));
-    }, 150);
+      if (items.length) applySearch();
+    }, 120);
   });
 });
 </script>
