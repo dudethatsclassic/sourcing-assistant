@@ -466,6 +466,9 @@
     }
 
     .card.no-anim, .list-row.no-anim { animation: none; opacity: 1; }
+    /* Off-screen cards/rows aren't laid out or painted until scrolled near (Safari 18+, Chrome) */
+    .card     { content-visibility: auto; contain-intrinsic-size: auto 430px; }
+    .list-row { content-visibility: auto; contain-intrinsic-size: auto 64px; }
 
     @keyframes fadeUp {
       from { opacity: 0; transform: translateY(6px); }
@@ -4497,6 +4500,31 @@ function badgeLabel(u) {
 }
 
 let _animateNextRender = false;
+let _renderToken = 0;
+
+// Append the first screenful now and the rest in small batches between input events, so typing
+// and taps aren't blocked by building hundreds of cards. Holds the container's height until done
+// so a re-render doesn't yank the scroll position.
+function appendInBatches(container, list, make) {
+  const token = ++_renderToken;
+  const holder = $('itemsContainer');
+  const add = (from, to) => {
+    const frag = document.createDocumentFragment();
+    for (let i = from; i < Math.min(to, list.length); i++) frag.appendChild(make(list[i], i));
+    container.appendChild(frag);
+  };
+  const FIRST = 24, BATCH = 40;
+  add(0, FIRST);
+  let next = FIRST;
+  const step = () => {
+    if (token !== _renderToken) return;
+    if (next >= list.length) { holder.style.minHeight = ''; return; }
+    add(next, next + BATCH);
+    next += BATCH;
+    setTimeout(step, 0);
+  };
+  setTimeout(step, 0);
+}
 function takeRenderAnimation() {
   const animate = _animateNextRender;
   _animateNextRender = false;
@@ -4803,6 +4831,7 @@ function renderListRow(item, delay = 0) {
 
 function renderList(visibleItems) {
   const container = $('itemsContainer');
+  container.style.minHeight = container.offsetHeight + 'px'; // released once all batches are added
   container.innerHTML = `
     <div class="list-view">
       <div class="list-header">
@@ -4817,7 +4846,7 @@ function renderList(visibleItems) {
     </div>`;
   const listEl = container.querySelector('.list-view');
   const animate = takeRenderAnimation();
-  visibleItems.forEach((item, i) => listEl.appendChild(renderListRow(item, animate ? Math.min(i, 15) * 20 : -1)));
+  appendInBatches(listEl, visibleItems, (item, i) => renderListRow(item, animate && i < 15 ? i * 20 : -1));
 }
 
 function renderGrid(sortedItems) {
@@ -4850,10 +4879,11 @@ function renderGrid(sortedItems) {
   }
 
   const container = $('itemsContainer');
+  container.style.minHeight = container.offsetHeight + 'px'; // released once all batches are added
   container.innerHTML = '<div class="cards-grid" id="cardsGrid"></div>';
   const grid = $('cardsGrid');
   const animate = takeRenderAnimation();
-  visible.forEach((item, i) => grid.appendChild(renderCard(item, animate ? Math.min(i, 12) * 35 : -1)));
+  appendInBatches(grid, visible, (item, i) => renderCard(item, animate && i < 12 ? i * 35 : -1));
 }
 
 // ─── Archive ─────────────────────────────────────────────────────────────────
@@ -5814,10 +5844,12 @@ function copyWeeklyList() {
     .catch(() => toast('Copy failed', true));
 }
 
+let _noteSaveTimer = null;
 function updateWLNote(itemId, note) {
   if (!weeklyList[itemId]) return;
   weeklyList[itemId] = { ...weeklyList[itemId], note };
-  saveLocal();
+  clearTimeout(_noteSaveTimer);
+  _noteSaveTimer = setTimeout(saveLocal, 400);
   queueCloudSave();
 }
 
@@ -6656,9 +6688,13 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('scroll', () => {
     $('scrollTopBtn').classList.toggle('visible', window.scrollY > 400);
   }, { passive: true });
+  let searchTimer = null;
   $('searchInput').addEventListener('input', e => {
-    searchQuery = e.target.value.trim();
-    if (items.length) renderGrid(sortItems(items, $('sortSelect').value));
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      searchQuery = e.target.value.trim();
+      if (items.length) renderGrid(sortItems(items, $('sortSelect').value));
+    }, 150);
   });
 });
 </script>
