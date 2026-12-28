@@ -2687,6 +2687,7 @@
     <div class="actions">
       <button class="btn btn-primary" id="generateBtn">Generate Sourcing List</button>
       <button class="btn btn-ghost" id="clearBtn">Clear</button>
+      <button class="btn btn-ghost" onclick="openSettings()">⚙️ Settings</button>
       <button class="btn btn-export" id="exportBtn" style="display:none">Export CSV</button>
       <span class="hint" id="hintText">Requires at least one data source.</span>
     </div>
@@ -3958,8 +3959,11 @@ async function fetchSheet(sheetId, gid) {
   if (!sheetId) throw new Error('Add your sync token in ⚙️ Settings to load the Google Sheet.');
   let url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv`;
   if (gid) url += `&gid=${gid}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Sheet fetch failed (HTTP ${res.status}). Make sure the sheet is shared: Anyone with the link → Viewer.`);
+  const res = await fetch(url).catch(() => null);
+  if (!res?.ok) {
+    throw new Error(token ? `Sheet fetch failed${res ? ` (HTTP ${res.status})` : ''}. Make sure the sheet is shared: Anyone with the link → Viewer.`
+      : 'This browser has no sync token — add it in ⚙️ Settings, then generate again.');
+  }
   return res.text();
 }
 
