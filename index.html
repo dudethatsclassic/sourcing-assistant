@@ -2880,7 +2880,10 @@
     <div class="settings-title">⚙️ Settings</div>
     <div class="settings-subtitle">Stored on this device only — never sent to GitHub.</div>
     <div class="settings-label">Cloud sync token</div>
-    <input class="settings-input" id="settingsSyncToken" type="password" placeholder="Paste your sync token…" autocomplete="off" spellcheck="false">
+    <div style="display:flex;gap:8px;align-items:flex-start">
+      <input class="settings-input" id="settingsSyncToken" type="password" placeholder="Paste your sync token…" autocomplete="off" spellcheck="false" style="flex:1;min-width:0">
+      <button class="btn btn-ghost" id="copyTokenBtn" onclick="copySyncToken()" style="flex-shrink:0">Copy token</button>
+    </div>
     <div class="settings-subtitle" style="margin:-4px 0 12px">Syncs tags, weekly list and bought items between your devices. Use the same token on each device.</div>
     <div class="settings-label">Kroger Client ID <span style="font-weight:400;color:var(--muted)">(Harris Teeter sales)</span></div>
     <input class="settings-input" id="settingsClientId" type="password" placeholder="Paste your Client ID…" autocomplete="off" spellcheck="false">
@@ -3538,6 +3541,18 @@ function openSettings() {
   $('settingsClientId').value     = id;
   $('settingsClientSecret').value = sec;
   $('settingsBackdrop').classList.add('open');
+}
+async function copySyncToken() {
+  const btn = $('copyTokenBtn');
+  const token = $('settingsSyncToken').value.trim();
+  let msg = 'No token';
+  if (token) {
+    try { await navigator.clipboard.writeText(token); msg = '✓ Copied'; }
+    catch (_) { msg = 'Copy failed'; }
+  }
+  btn.textContent = msg;
+  clearTimeout(btn._t);
+  btn._t = setTimeout(() => { btn.textContent = 'Copy token'; }, 2000);
 }
 function closeSettings(e) {
   if (e && e.target !== $('settingsBackdrop')) return;
